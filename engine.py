@@ -609,8 +609,10 @@ class Game:
         return True, None
 
     def winner(self):
+        """승패 판정. 접선하지 않은 스파이는 시민 쪽 수로 셉니다 (마피아42 규칙).
+        그래서 마피아가 모두 죽었을 때 스파이가 접선 전이면 바로 시민 승리, 접선했다면 스파이까지 찾아야 끝납니다."""
         alive = self.alive()
-        mafia = sum(p.on_mafia_team for p in alive)
+        mafia = sum(p.is_mafia or p.name in self.contacted for p in alive)
         if mafia == 0:
             return "시민"
         if mafia >= len(alive) - mafia:
