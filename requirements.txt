@@ -1,0 +1,4 @@
+fastapi
+uvicorn
+openai
+# anthropic   # LLM_BACKEND=anthropic 으로 쓸 때만

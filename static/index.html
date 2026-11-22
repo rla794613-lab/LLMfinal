@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI 마피아</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-phase="ready">
+
+  <!-- 시작 화면 -->
+  <section id="start" class="screen">
+    <div class="start-card">
+      <div class="logo">🎭</div>
+      <h1>AI 마피아</h1>
+      <p class="sub">AI 9명과 한 마을에 들어갑니다.<br>정체를 숨기거나, 숨어 있는 마피아를 찾아내세요.</p>
+      <form id="start-form">
+        <input id="nick" maxlength="10" placeholder="닉네임 (최대 10자)" autocomplete="off" required>
+        <button type="submit">게임 시작</button>
+      </form>
+      <p id="start-error" class="error"></p>
+      <details class="rules">
+        <summary>직업과 규칙</summary>
+        <p><b>마피아 팀</b></p>
+        <ul>
+          <li><b>마피아 2</b> 밤마다 함께 1명을 제거해요.</li>
+          <li><b>스파이</b> 밤마다 1명의 직업을 알아내요. 마피아를 찾으면 접선해요.</li>
+        </ul>
+        <p><b>시민 팀</b> (경찰·의사는 항상 있고, 나머지는 아래 중 무작위)</p>
+        <ul>
+          <li><b>경찰</b> 밤마다 1명이 마피아 팀인지 조사해요.</li>
+          <li><b>의사</b> 밤마다 1명을 보호해요.</li>
+          <li><b>군인</b> 마피아의 공격을 한 번 버텨요. 버티면 모두에게 공개돼요.</li>
+          <li><b>정치인</b> 투표권이 2표이고, 투표로 처형되지 않아요.</li>
+          <li><b>기자</b> 한 번, 1명의 직업을 다음 아침 모두에게 공개해요.</li>
+          <li><b>건달</b> 밤마다 1명을 협박해 다음 날 투표를 막아요.</li>
+          <li><b>영매</b> 밤마다 죽은 사람 1명의 직업을 알아내요.</li>
+          <li><b>도굴꾼</b> 첫날 밤 마피아에게 죽은 사람의 직업을 물려받아요.</li>
+          <li><b>시민</b> 능력은 없지만 토론과 투표로 싸워요.</li>
+        </ul>
+        <p>판마다 직업이 무작위이고 마피아 말고는 모두 서로 다른 직업이에요. 이번 판에 어떤 특수 직업이 있는지는 아무도 몰라요.
+          투표로 처형된 사람은 마피아 팀이었는지 공개돼요.</p>
+        <p>낮에는 자유 토론 → 비밀 투표(득표 합계만 공개) → 최다 득표자의 최후의 반론 → 찬반 투표(비밀, 찬성이 반대 이상이면 처형) 순서예요. 마피아 팀이 모두 사라지면 시민 승리, 마피아 팀 수가 나머지와 같아지면 마피아 승리예요.</p>
+      </details>
+      <p id="mode" class="mode"></p>
+    </div>
+  </section>
+
+  <!-- 게임 화면 -->
+  <section id="game" class="screen hidden">
+    <header class="topbar">
+      <div id="phase" class="phase">🎭 게임 준비</div>
+      <div id="status-text" class="status-text"></div>
+      <button id="btn-pause" class="ghost small" title="AI 진행과 제한 시간을 멈춰요">⏸ 일시 정지</button>
+      <button id="btn-quit" class="ghost small">나가기</button>
+    </header>
+    <div class="layout">
+      <aside class="side">
+        <div id="role-card" class="role-card"></div>
+        <h3>참가자</h3>
+        <ul id="players" class="players"></ul>
+        <h3>내 비밀 메모</h3>
+        <ul id="notes" class="notes"></ul>
+      </aside>
+      <main class="main">
+        <div id="feed" class="feed"></div>
+        <div id="thinking" class="thinking"></div>
+        <div id="action" class="action"></div>
+      </main>
+    </div>
+  </section>
+
+  <!-- 엔딩 -->
+  <section id="end" class="overlay hidden">
+    <div id="end-card" class="end-card"></div>
+  </section>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

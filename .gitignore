@@ -1,0 +1,10 @@
+# API 키가 들어 있으므로 절대 올리지 않음 (.env.example을 복사해서 씀)
+.env
+
+# 파이썬 캐시
+__pycache__/
+*.pyc
+
+# 게임 기록은 용량이 크고 판마다 생기므로 제외. 평가 결과 표만 올림
+logs/*
+!logs/eval_report.md
