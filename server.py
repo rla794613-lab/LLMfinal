@@ -47,6 +47,9 @@ MOCK_DELAY = float(os.getenv("MOCK_DELAY", "1.0"))
 # AI 발언 사이 사람이 읽을 시간 (글자당 초). 100자면 약 1.5 + 7 = 8.5초. 0이면 기다리지 않음
 SPEECH_PACE = float(os.getenv("SPEECH_PACE", "0.07"))
 GAME_TTL = 3 * 60 * 60   # 3시간 지난 게임은 정리
+# 여러 사람이 동시에 접속할 때: 동시에 진행할 수 있는 게임 수 (AI 모델 하나를 다 같이 쓰므로 제한)
+MAX_GAMES = int(os.getenv("MAX_GAMES", "3"))
+IDLE_SECONDS = int(os.getenv("IDLE_SECONDS", "120"))   # 화면이 이만큼 상태를 안 받아 가면(창 닫음) 게임 종료
 
 app = FastAPI(title="AI 마피아")
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
@@ -65,6 +68,7 @@ async def no_cache(request, call_next):
 
 class NewGame(BaseModel):
     name: str
+    client: Optional[str] = None   # 브라우저마다 정해지는 번호. 같은 사람이 새 게임을 시작하면 이전 게임을 끝냄
 
 
 class Action(BaseModel):
@@ -73,10 +77,30 @@ class Action(BaseModel):
 
 
 def cleanup():
+    """오래된 게임은 지우고, 창을 닫아 상태를 안 받아 가는 게임은 멈춰서 자리를 돌려받습니다."""
     now = time.time()
     with GAMES_LOCK:
         for gid in [g for g, game in GAMES.items() if now - game.created > GAME_TTL]:
             GAMES.pop(gid).stop()
+        for gid, game in list(GAMES.items()):
+            if game.status == "running" and now - getattr(game, "last_seen", now) > IDLE_SECONDS:
+                GAMES.pop(gid).stop()
+
+
+def running_games():
+    return [g for g in GAMES.values() if g.status == "running"]
+
+
+def cleanup_loop():
+    while True:
+        time.sleep(15)
+        try:
+            cleanup()
+        except Exception:
+            pass
+
+
+threading.Thread(target=cleanup_loop, daemon=True).start()
 
 
 def get_game(gid) -> Game:
@@ -102,22 +126,39 @@ def create_game(body: NewGame):
     if not name:
         raise HTTPException(400, "닉네임을 입력해 주세요.")
     cleanup()
-    try:
-        llm = LLMClient(BACKEND, MODEL, reasoning_effort=REASONING, mock_delay=MOCK_DELAY)
-    except Exception as e:
-        raise HTTPException(500, str(e))
-    game = Game(llm, name, discussion_turns=TURNS, discussion_seconds=SECONDS, vote_seconds=VOTE_SECONDS,
-                discussion_memory=MEMORY, pace=SPEECH_PACE)
-    gid = uuid.uuid4().hex[:12]
     with GAMES_LOCK:
+        if body.client:   # 같은 브라우저의 이전 게임은 끝냄 (한 사람당 한 게임)
+            for gid, g in list(GAMES.items()):
+                if getattr(g, "client", None) == body.client and g.status == "running":
+                    GAMES.pop(gid).stop()
+        busy = len(running_games())
+        if busy >= MAX_GAMES:
+            raise HTTPException(503, f"지금 {busy}명이 플레이 중이라 자리가 없어요. 자리가 나면 자동으로 시작할게요.")
+        try:
+            llm = LLMClient(BACKEND, MODEL, reasoning_effort=REASONING, mock_delay=MOCK_DELAY)
+        except Exception as e:
+            raise HTTPException(500, str(e))
+        game = Game(llm, name, discussion_turns=TURNS, discussion_seconds=SECONDS, vote_seconds=VOTE_SECONDS,
+                    discussion_memory=MEMORY, pace=SPEECH_PACE)
+        game.client, game.last_seen = body.client, time.time()
+        gid = uuid.uuid4().hex[:12]
         GAMES[gid] = game
     game.start()
     return {"id": gid}
 
 
+@app.get("/api/capacity")
+def capacity():
+    """시작 화면에 '지금 몇 명 플레이 중'을 보여 주기 위한 정보."""
+    with GAMES_LOCK:
+        return {"running": len(running_games()), "max": MAX_GAMES}
+
+
 @app.get("/api/games/{gid}")
 def game_state(gid: str, since: int = 0):
-    return get_game(gid).state(max(0, since))
+    game = get_game(gid)
+    game.last_seen = time.time()   # 화면이 살아 있다는 신호 (끊기면 cleanup이 게임을 멈춤)
+    return game.state(max(0, since))
 
 
 @app.post("/api/games/{gid}/action")

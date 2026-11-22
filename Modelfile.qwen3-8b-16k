@@ -1,0 +1,4 @@
+# 로컬 모드용: Qwen3 8B를 문맥 16k로 (기본 4096이면 게임 프롬프트 앞부분이 잘림)
+# 만들기: ollama create qwen3-8b-16k -f Modelfile.qwen3-8b-16k
+FROM qwen3:8b-q4_K_M
+PARAMETER num_ctx 16384

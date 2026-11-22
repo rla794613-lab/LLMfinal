@@ -1,0 +1,4 @@
+# 로컬 모드용: Qwen3 4B를 문맥 16k로 (VRAM이 적은 PC용 가벼운 모델)
+# 만들기: ollama create qwen3-4b-16k -f Modelfile.qwen3-4b-16k
+FROM qwen3:4b
+PARAMETER num_ctx 16384

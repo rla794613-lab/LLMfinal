@@ -27,8 +27,31 @@ async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   let data = {};
   try { data = await r.json(); } catch { /* 빈 응답 */ }
-  if (!r.ok) throw new Error(data.detail || `요청 실패 (${r.status})`);
+  if (!r.ok) {
+    const err = new Error(data.detail || `요청 실패 (${r.status})`);
+    err.status = r.status;
+    throw err;
+  }
   return data;
+}
+
+// 브라우저마다 고정된 번호: 같은 사람이 새 게임을 시작하면 서버가 이전 게임을 끝냄
+function clientId() {
+  try {
+    let id = localStorage.getItem("mafia-client");
+    if (!id) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+      localStorage.setItem("mafia-client", id);
+    }
+    return id;
+  } catch { return null; }
+}
+
+async function showCapacity() {
+  try {
+    const c = await api("/api/capacity");
+    $("#capacity").textContent = `지금 ${c.running}/${c.max}명 플레이 중`;
+  } catch { /* 표시 생략 */ }
 }
 
 // ---------- 시작 ----------
@@ -40,21 +63,25 @@ async function init() {
       ? "⚠️ 테스트 모드(mock): AI가 무작위로 말해요. <code>.env</code>에 API 키를 넣으면 진짜 AI와 플레이해요."
       : `AI 모델: ${esc(c.model)}`;
   } catch { /* 서버 정보 없음 */ }
+  showCapacity();
   $("#start-form").addEventListener("submit", startGame);
   $("#btn-quit").addEventListener("click", quitGame);
   $("#btn-pause").addEventListener("click", togglePause);
 }
 
+let waitTimer = null;
+
 async function startGame(e) {
-  e.preventDefault();
+  if (e) e.preventDefault();
+  clearTimeout(waitTimer);
   const name = $("#nick").value.trim();
   if (!name) return;
-  const btn = e.target.querySelector("button");
+  const btn = $("#start-form button");
   btn.disabled = true;
   btn.textContent = "마을 만드는 중…";
   $("#start-error").textContent = "";
   try {
-    const { id } = await api("/api/games", { method: "POST", body: JSON.stringify({ name }) });
+    const { id } = await api("/api/games", { method: "POST", body: JSON.stringify({ name, client: clientId() }) });
     try { localStorage.setItem("mafia-nick", name); } catch { /* 무시 */ }
     gameId = id; lastId = 0; actionKey = null; sideKey = null; endShown = false; colors = {};
     $("#feed").innerHTML = "";
@@ -63,11 +90,18 @@ async function startGame(e) {
     $("#game").classList.remove("hidden");
     startPolling();
   } catch (err) {
+    if (err.status === 503) {   // 자리가 꽉 참: 10초마다 자동으로 다시 시도
+      $("#start-error").textContent = `⏳ ${err.message}`;
+      showCapacity();
+      waitTimer = setTimeout(startGame, 10000);
+      btn.disabled = false;
+      btn.textContent = "대기 중… (누르면 바로 다시 시도)";
+      return;
+    }
     $("#start-error").textContent = err.message;
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "게임 시작";
   }
+  btn.disabled = false;
+  btn.textContent = "게임 시작";
 }
 
 // 일시 정지 / 계속: 멈추면 AI도 새로 말하지 않고 토론·투표 제한 시간도 멈춰요

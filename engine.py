@@ -1181,7 +1181,7 @@ class Game:
             "backend": self.llm.backend, "model": self.llm.model,
             "llm_calls": self.llm.calls, "tokens": self.llm.tokens_in + self.llm.tokens_out,
             "fallbacks": sum(1 for e in self.events if e.get("fallback")),
-            "overflow_calls": getattr(self.llm, "overflow_calls", 0),
+            "overflow_calls": getattr(self.llm, "overflow_calls", 0), "local_overflow": getattr(self.llm, "local_overflow", 0),
             **self.meta(),
         }
         self.save_log(result)

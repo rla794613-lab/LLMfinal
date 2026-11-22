@@ -65,6 +65,19 @@ MAX_RATE_WAIT = 90      # 분당 한도에 걸렸을 때 이보다 오래 기다
 CALL_DEADLINE = 150     # 재시도를 포함해 호출 하나에 쓰는 최대 시간(초)
 FAIL_STREAK_LIMIT = 6   # 이만큼 연속으로 실패하면 한도가 찬 것으로 보고 게임을 멈춤
 
+# 로컬 모델 우선 + 넘치면 API: 로컬 모델(Ollama)은 그래픽카드 하나를 모든 게임이 같이 씀.
+# 동시에 LOCAL_SLOTS개까지만 보내고, 자리가 OVERFLOW_WAIT초 안에 안 나면 그 호출만 체인의 API 모델로 보냄
+LOCAL_PROVIDERS = {"ollama"}
+LOCAL_SLOTS = int(os.getenv("LOCAL_SLOTS", "4"))
+OVERFLOW_WAIT = float(os.getenv("OVERFLOW_WAIT", "8"))
+_slots, _slots_lock = {}, threading.Lock()
+
+
+def _local_slot(label):
+    """모든 게임(모든 LLMClient)이 같이 쓰는 로컬 모델 자리."""
+    with _slots_lock:
+        return _slots.setdefault(label, threading.Semaphore(LOCAL_SLOTS))
+
 MOCK_SPEECHES = [
     "아직 확실한 건 없지만, 조용한 사람이 좀 수상해 보여요.",
     "저는 시민입니다. 다들 근거를 갖고 얘기해 주세요.",
@@ -94,6 +107,7 @@ class LLMClient:
         self.no_reasoning = set()
         self.overflow_calls = 0  # 분당 한도 때문에 예비 모델로 넘긴 호출 수
         self.fail_streak = 0     # 연속으로 실패한 호출 수 (성공하면 0)
+        self.local_overflow = 0  # 로컬 모델이 꽉 차서 API로 보낸 호출 수
         self.max_retries = max_retries
         self.verbose = verbose
         self.mock_delay = mock_delay
@@ -211,6 +225,16 @@ class LLMClient:
         if self.verbose:
             print(f"  🔁 {msg}")
 
+    def _remote_backup(self):
+        """로컬이 꽉 찼을 때 대신 쓸 API 모델 (체인에서 로컬이 아니고, 한도가 안 찼고, 쉬는 중이 아닌 첫 모델)."""
+        now = time.time()
+        with self._lock:
+            for m in self.chain:
+                if (split_label(m)[0] not in LOCAL_PROVIDERS and m not in self.exhausted
+                        and self.cool.get(m, 0) <= now):
+                    return m
+        return None
+
     def _pick(self):
         """지금 호출할 모델과 그 전에 기다릴 시간(초). 주 모델이 분당 한도로 쉬는 중이면 예비 모델로 넘깁니다."""
         with self._lock:
@@ -236,6 +260,14 @@ class LLMClient:
             model, delay = self._pick()
             if delay > 0:
                 time.sleep(delay)
+            slot = None
+            if split_label(model)[0] in LOCAL_PROVIDERS:
+                slot = _local_slot(model)
+                backup = self._remote_backup()
+                if not slot.acquire(timeout=OVERFLOW_WAIT if backup else None):
+                    slot, model = None, backup   # 로컬이 꽉 참 → 이번 호출만 API로
+                    with self._lock:
+                        self.local_overflow += 1
             try:
                 out = self._call(model, system, user)
                 self.fail_streak = 0
@@ -266,6 +298,9 @@ class LLMClient:
                     wait = min(wait * 2, 60)
                 else:
                     raise
+            finally:
+                if slot:
+                    slot.release()
         with self._lock:
             self.fail_streak += 1
             streak = self.fail_streak
