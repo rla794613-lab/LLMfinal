@@ -151,6 +151,13 @@ def num(x, fmt="{:.2f}"):
     return "-" if x is None else fmt.format(x)
 
 
+def spread(xs):
+    """판마다 따로 계산한 값의 평균 ± 표준편차 (판 수가 적을 때 값이 얼마나 흔들리는지 보기 위함)."""
+    if len(xs) < 2:
+        return num(mean(xs))
+    return f"{statistics.mean(xs):.2f} ± {statistics.stdev(xs):.2f}"
+
+
 def summarize(all_games):
     # LLM이 응답을 못 해 행동 대부분이 무작위로 대체된 판은 AI 실력이 아니므로 제외
     games = [g for g in all_games if g["fallback_rate"] <= MAX_FALLBACK]
@@ -171,6 +178,7 @@ def summarize(all_games):
         ("처형된 사람이 마피아 팀인 비율", pct(mean(flat(done, "exec_hits")))),
         ("찬반 투표가 옳은 비율 (마피아 처형·시민 부결)", pct(mean(flat(done, "trial_right")))),
         ("의심도 AUC (0.5=무작위, 1=완벽)", num(mean(flat(done, "aucs")))),
+        ("  판별 AUC 평균 ± 표준편차", spread([mean(g["aucs"]) for g in done if g["aucs"]])),
         ("가장 의심한 사람이 마피아 팀", pct(mean(flat(done, "top1")))),
         ("— 규칙·연기", ""),
         ("경찰이 1일차에 정체·결과 공개", pct(mean([g["cop_revealed_day1"] for g in games]))),
@@ -193,7 +201,7 @@ def summarize(all_games):
     return rows
 
 
-def load(paths, include_mock):
+def load(paths, include_mock, seeds=None):
     groups = defaultdict(list)
     for p in paths:
         try:
@@ -205,6 +213,8 @@ def load(paths, include_mock):
             continue   # 사람이 낀 판은 제외 (AI끼리 판만 비교)
         if log.get("backend") == "mock" and not include_mock:
             continue
+        if seeds and not (log.get("seed") is not None and seeds[0] <= log["seed"] <= seeds[1]):
+            continue   # 조건끼리 같은 배역(시드)만 비교할 때
         # logs/eval/<폴더>/ 안의 판은 폴더 이름을 태그로 씀 (폴더를 옮겨 실험을 따로 보관할 수 있게)
         tag = p.parent.name if p.parent.parent == LOG_DIR / "eval" else log.get("tag")
         groups[tag or NO_TAG].append(analyze(log))
@@ -215,11 +225,12 @@ def main():
     ap = argparse.ArgumentParser(description="마피아 AI 평가")
     ap.add_argument("--tags", nargs="*", help="비교할 태그 (없으면 전부)")
     ap.add_argument("--include-mock", action="store_true")
+    ap.add_argument("--seeds", nargs=2, type=int, metavar=("처음", "끝"), help="이 범위의 시드로 돌린 판만 (예: 200 209)")
     ap.add_argument("--out", default=str(LOG_DIR / "eval_report.md"))
     args = ap.parse_args()
 
     paths = sorted(LOG_DIR.glob("web_*_ai*.json")) + sorted(LOG_DIR.glob("eval/*/web_*.json"))
-    groups = load(paths, args.include_mock or (args.tags and "mock" in args.tags))
+    groups = load(paths, args.include_mock or (args.tags and "mock" in args.tags), args.seeds)
     if args.tags:
         groups = {t: groups[t] for t in args.tags if t in groups}
     if not groups:

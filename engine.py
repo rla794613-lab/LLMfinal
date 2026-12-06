@@ -128,6 +128,8 @@ ROLE_CLAIM_RE = re.compile(
     + "(" + "|".join(CLAIMABLE) + ")" + _Q
     + r"(이|입|이에|예|이라|라고|임|이고|이야|이다|로서|으로서|인데|이에요|이죠|예요|에요)" + _NOT)
 CLAIM_SUMMARY = os.getenv("CLAIM_SUMMARY", "1") != "0"   # 실험용: 0이면 직업 주장 정리를 AI에게 안 보여 줌
+# 실험용: 0이면 발언 규칙 검사와 재생성(정체 누설, 조사 결과 왜곡, 경찰 사칭, 길이, 반복)을 끔. JSON·선택지 형식 검사는 유지
+VALIDATE = os.getenv("VALIDATE", "1") != "0"
 REPEAT_RATIO = 0.6   # 자기 이전 발언과 이 이상 비슷하면 반복으로 보고 다시 쓰게 함
 SPEECH_MAX = 150     # 공개 발언 최대 글자 수 (프롬프트는 100자, 약간 여유). 넘으면 다시 쓰게 하고 끝까지 길면 자름
 
@@ -246,6 +248,13 @@ class Player:
                     problem = "thought와 speech를 한국어로만 써라."
                 elif options and target not in options:
                     problem = "target은 선택지 중 하나의 이름을 정확히 써라."
+                elif not VALIDATE:
+                    out = {"thought": thought, "speech": shorten(speech) if public else speech,
+                           "target": target if options else None,
+                           "suspicion": clean_suspicion(data.get("suspicion"), suspicion_of), "fallback": False}
+                    if talk:
+                        self.said.append(out["speech"])
+                    return out
                 elif public and self.on_mafia_team and LEAK_RE.search(speech):
                     problem = "speech에서 너나 동료가 마피아 팀이라는 사실을 드러내면 안 된다. 시민인 척하라."
                 elif public and self.cop_results and (wrong := misreported(speech, self.cop_results)):
@@ -1244,7 +1253,8 @@ class Game:
             "config": {"discussion_turns": self.discussion_turns, "discussion_seconds": self.discussion_seconds,
                        "vote_seconds": self.vote_seconds, "discussion_memory": self.discussion_memory,
                        "reasoning": getattr(self.llm, "reasoning_effort", None), "roles": self.roles,
-                       "candidates": self.setup["candidates"], "claim_summary": CLAIM_SUMMARY},
+                       "candidates": self.setup["candidates"], "claim_summary": CLAIM_SUMMARY, "validate": VALIDATE,
+                       "deduction": os.getenv("DEDUCTION", "1") != "0"},
         }
 
     def save_log(self, result):
